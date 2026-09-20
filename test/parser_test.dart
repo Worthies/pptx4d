@@ -123,5 +123,144 @@ void main() {
       expect(doc.slides.single.shapes, hasLength(1));
       expect(doc.slides.single.shapes.single, isA<PptxTextBox>());
     });
+
+    test('parses a run\'s strikethrough attribute', () {
+      const shapeXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr/><a:lstStyle/>'
+          '<a:p><a:r><a:rPr lang="en-US" strike="sngStrike"/><a:t>Struck</a:t></a:r></a:p>'
+          '</p:txBody>'
+          '</p:sp>';
+      final bytes = buildMinimalPptx(slideSpTreeInnerXml: [shapeXml]);
+      final doc = PptxDocument.open(bytes);
+
+      final textBox = doc.slides.single.shapes.single as PptxTextBox;
+      expect(textBox.paragraphs.single.runs.single.strikethrough, isTrue);
+    });
+
+    test(
+        'a run with no strike attribute (or "noStrike") is not '
+        'strikethrough', () {
+      const shapeXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr/><a:lstStyle/>'
+          '<a:p><a:r><a:rPr lang="en-US"/><a:t>Plain</a:t></a:r></a:p>'
+          '<a:p><a:r><a:rPr lang="en-US" strike="noStrike"/><a:t>Also plain</a:t></a:r></a:p>'
+          '</p:txBody>'
+          '</p:sp>';
+      final bytes = buildMinimalPptx(slideSpTreeInnerXml: [shapeXml]);
+      final doc = PptxDocument.open(bytes);
+
+      final textBox = doc.slides.single.shapes.single as PptxTextBox;
+      expect(textBox.paragraphs[0].runs.single.strikethrough, isFalse);
+      expect(textBox.paragraphs[1].runs.single.strikethrough, isFalse);
+    });
+
+    test('parses a bulleted paragraph\'s bullet char', () {
+      const shapeXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr/><a:lstStyle/>'
+          '<a:p><a:pPr><a:buChar char="\u2022"/></a:pPr>'
+          '<a:r><a:rPr lang="en-US"/><a:t>Item</a:t></a:r></a:p>'
+          '</p:txBody>'
+          '</p:sp>';
+      final bytes = buildMinimalPptx(slideSpTreeInnerXml: [shapeXml]);
+      final doc = PptxDocument.open(bytes);
+
+      final textBox = doc.slides.single.shapes.single as PptxTextBox;
+      expect(textBox.paragraphs.single.bulletType, PptxBulletType.bullet);
+      expect(textBox.paragraphs.single.bulletChar, '\u2022');
+    });
+
+    test('parses a numbered paragraph', () {
+      const shapeXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr/><a:lstStyle/>'
+          '<a:p><a:pPr><a:buAutoNum type="arabicPeriod"/></a:pPr>'
+          '<a:r><a:rPr lang="en-US"/><a:t>Item</a:t></a:r></a:p>'
+          '</p:txBody>'
+          '</p:sp>';
+      final bytes = buildMinimalPptx(slideSpTreeInnerXml: [shapeXml]);
+      final doc = PptxDocument.open(bytes);
+
+      final textBox = doc.slides.single.shapes.single as PptxTextBox;
+      expect(textBox.paragraphs.single.bulletType, PptxBulletType.numbered);
+    });
+
+    test('a paragraph with no bullet element parses as PptxBulletType.none',
+        () {
+      const shapeXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>'
+          '</p:sp>';
+      final bytes = buildMinimalPptx(slideSpTreeInnerXml: [shapeXml]);
+      final doc = PptxDocument.open(bytes);
+
+      final textBox = doc.slides.single.shapes.single as PptxTextBox;
+      expect(textBox.paragraphs.single.bulletType, PptxBulletType.none);
+      expect(textBox.paragraphs.single.bulletChar, isNull);
+    });
+
+    test('parses a paragraph\'s line spacing percentage', () {
+      const shapeXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr/><a:lstStyle/>'
+          '<a:p><a:pPr><a:lnSpc><a:spcPct val="150000"/></a:lnSpc></a:pPr>'
+          '<a:r><a:rPr lang="en-US"/><a:t>Text</a:t></a:r></a:p>'
+          '</p:txBody>'
+          '</p:sp>';
+      final bytes = buildMinimalPptx(slideSpTreeInnerXml: [shapeXml]);
+      final doc = PptxDocument.open(bytes);
+
+      final textBox = doc.slides.single.shapes.single as PptxTextBox;
+      expect(textBox.paragraphs.single.lineSpacingPercent, 150.0);
+    });
+
+    test('a paragraph with no lnSpc element has a null lineSpacingPercent', () {
+      const shapeXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>'
+          '</p:sp>';
+      final bytes = buildMinimalPptx(slideSpTreeInnerXml: [shapeXml]);
+      final doc = PptxDocument.open(bytes);
+
+      final textBox = doc.slides.single.shapes.single as PptxTextBox;
+      expect(textBox.paragraphs.single.lineSpacingPercent, isNull);
+    });
+
+    test('parses a text box\'s vertical anchor', () {
+      const middleXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="2" name="A"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr anchor="ctr"/><a:lstStyle/><a:p/></p:txBody>'
+          '</p:sp>';
+      final bottomXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="3" name="B"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr anchor="b"/><a:lstStyle/><a:p/></p:txBody>'
+          '</p:sp>';
+      final noAnchorXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="4" name="C"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr/><a:lstStyle/><a:p/></p:txBody>'
+          '</p:sp>';
+      final bytes = buildMinimalPptx(
+          slideSpTreeInnerXml: [middleXml + bottomXml + noAnchorXml]);
+      final doc = PptxDocument.open(bytes);
+
+      final shapes = doc.slides.single.shapes;
+      expect(
+          (shapes[0] as PptxTextBox).verticalAnchor, PptxVerticalAnchor.middle);
+      expect(
+          (shapes[1] as PptxTextBox).verticalAnchor, PptxVerticalAnchor.bottom);
+      expect((shapes[2] as PptxTextBox).verticalAnchor, PptxVerticalAnchor.top);
+    });
   });
 }

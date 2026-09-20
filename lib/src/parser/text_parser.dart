@@ -12,7 +12,15 @@ PptxParagraph parseParagraph(XmlElement p) {
   final runs =
       p.findElements('r', namespace: OoxmlNs.drawingml).map(_parseRun).toList();
 
-  return PptxParagraph(alignment: alignment, runs: runs);
+  final (bulletType, bulletChar) = _parseBullet(pPr);
+
+  return PptxParagraph(
+    alignment: alignment,
+    runs: runs,
+    bulletType: bulletType,
+    bulletChar: bulletChar,
+    lineSpacingPercent: _parseLineSpacingPercent(pPr),
+  );
 }
 
 PptxTextRun _parseRun(XmlElement r) {
@@ -24,6 +32,7 @@ PptxTextRun _parseRun(XmlElement r) {
     bold: rPr?.getAttribute('b') == '1',
     italic: rPr?.getAttribute('i') == '1',
     underline: _parseUnderline(rPr?.getAttribute('u')),
+    strikethrough: _parseStrikethrough(rPr?.getAttribute('strike')),
     fontFamily: _parseFontFamily(rPr),
     fontSizePt: _parseFontSize(rPr?.getAttribute('sz')),
     color: _parseRunColor(rPr),
@@ -49,6 +58,47 @@ PptxAlignment _parseAlignment(String? algn) {
 /// format-native but deliberately small model), so any value other
 /// than the absent/`"none"` case counts as underlined.
 bool _parseUnderline(String? u) => u != null && u != 'none';
+
+/// OOXML's `strike` attribute has multiple strikethrough styles
+/// (`sngStrike`, `dblStrike`) -- like [_parseUnderline], this model
+/// only distinguishes struck-through-or-not; any value other than the
+/// absent/`"noStrike"` case counts as struck through.
+bool _parseStrikethrough(String? strike) =>
+    strike != null && strike != 'noStrike';
+
+/// Parses a `<a:pPr>`'s mutually-exclusive `<a:buNone>`/`<a:buChar>`/
+/// `<a:buAutoNum>` child into (bulletType, bulletChar) -- see
+/// [PptxBulletType]'s own doc comment on why the absence of any of
+/// these three elements is also treated as [PptxBulletType.none].
+(PptxBulletType, String?) _parseBullet(XmlElement? pPr) {
+  if (pPr == null) return (PptxBulletType.none, null);
+  final buChar =
+      pPr.findElements('buChar', namespace: OoxmlNs.drawingml).firstOrNull;
+  if (buChar != null) {
+    return (PptxBulletType.bullet, buChar.getAttribute('char'));
+  }
+  final buAutoNum =
+      pPr.findElements('buAutoNum', namespace: OoxmlNs.drawingml).firstOrNull;
+  if (buAutoNum != null) {
+    return (PptxBulletType.numbered, null);
+  }
+  return (PptxBulletType.none, null);
+}
+
+/// Parses a `<a:pPr>`'s `<a:lnSpc><a:spcPct val="..."/></a:lnSpc>` into
+/// a plain percentage (`val` is stored in 1000ths of a percent) -- see
+/// [PptxParagraph.lineSpacingPercent]'s own doc comment on why
+/// `<a:spcPts>` (an absolute point size) isn't modeled.
+double? _parseLineSpacingPercent(XmlElement? pPr) {
+  final lnSpc =
+      pPr?.findElements('lnSpc', namespace: OoxmlNs.drawingml).firstOrNull;
+  final spcPct =
+      lnSpc?.findElements('spcPct', namespace: OoxmlNs.drawingml).firstOrNull;
+  final val = spcPct?.getAttribute('val');
+  if (val == null) return null;
+  final thousandths = int.tryParse(val);
+  return thousandths == null ? null : thousandths / 1000.0;
+}
 
 String? _parseFontFamily(XmlElement? rPr) {
   if (rPr == null) return null;

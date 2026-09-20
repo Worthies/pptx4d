@@ -13,6 +13,12 @@ import 'text.dart';
 /// PptxAutoShape.rawXmlFallback).
 enum PptxShapeType { rectangle, oval, line, other }
 
+/// A text body's own vertical anchor within its shape's bounding box
+/// (`<a:bodyPr anchor="...">`) -- top/middle/bottom, mirroring
+/// PowerPoint's own "Align Text" vertical options. Defaults to `top`,
+/// matching OOXML's own default when `anchor` is absent.
+enum PptxVerticalAnchor { top, middle, bottom }
+
 /// Base class for everything that can appear directly on a slide's
 /// shape tree. Every subclass is immutable; use `copyWith` to produce
 /// an edited version rather than mutating in place (see DESIGN.md's
@@ -50,11 +56,15 @@ sealed class PptxShape {
 class PptxTextBox extends PptxShape {
   final List<PptxParagraph> paragraphs;
 
+  /// See [PptxVerticalAnchor]'s own doc comment.
+  final PptxVerticalAnchor verticalAnchor;
+
   PptxTextBox({
     required super.id,
     required super.name,
     required super.transform,
     List<PptxParagraph> paragraphs = const [],
+    this.verticalAnchor = PptxVerticalAnchor.top,
   }) : paragraphs = List.unmodifiable(paragraphs);
 
   PptxTextBox copyWith({
@@ -62,19 +72,21 @@ class PptxTextBox extends PptxShape {
     String? name,
     EmuTransform? transform,
     List<PptxParagraph>? paragraphs,
+    PptxVerticalAnchor? verticalAnchor,
   }) {
     return PptxTextBox(
       id: id ?? this.id,
       name: name ?? this.name,
       transform: transform ?? this.transform,
       paragraphs: paragraphs ?? this.paragraphs,
+      verticalAnchor: verticalAnchor ?? this.verticalAnchor,
     );
   }
 
   @override
   String toString() =>
       'PptxTextBox(id: $id, name: "$name", transform: $transform, '
-      'paragraphs: $paragraphs)';
+      'paragraphs: $paragraphs, verticalAnchor: $verticalAnchor)';
 }
 
 /// A picture (`<p:pic>`). [imageBytes] is the referenced media part's
@@ -118,6 +130,63 @@ class PptxPicture extends PptxShape {
       'mimeType: $mimeType, imageBytes: ${imageBytes.length} bytes)';
 }
 
+/// A group of shapes (`<p:grpSp>`) -- OOXML nests an inner coordinate
+/// system inside a group: [childOffset]/[childExtent] (from the
+/// group's own `<a:xfrm>`'s `<a:chOff>`/`<a:chExt>`) define the
+/// coordinate space [children]'s own transforms are expressed in,
+/// which a renderer maps onto the group's own [PptxShape.transform]
+/// bounding box in the *parent* coordinate space via:
+/// ```
+/// parentX = transform.position.x +
+///     (childX - childOffset.x) * transform.size.width / childExtent.width
+/// ```
+/// (and the equivalent for Y) -- see DESIGN.md's own note on why this
+/// two-coordinate-system indirection exists in OOXML at all (it's what
+/// lets PowerPoint resize/move a whole group by just changing the
+/// group's own `<a:xfrm>`, without rewriting every child shape's own
+/// transform). [childExtent] is never `(0, 0)` for a group actually
+/// produced by PowerPoint, but a caller computing the parent-space
+/// transform should still guard against it (a degenerate/hand-crafted
+/// file) the same way this package's own renderer-facing callers do.
+class PptxGroupShape extends PptxShape {
+  final List<PptxShape> children;
+  final EmuPoint childOffset;
+  final EmuSize childExtent;
+
+  PptxGroupShape({
+    required super.id,
+    required super.name,
+    required super.transform,
+    required this.childOffset,
+    required this.childExtent,
+    List<PptxShape> children = const [],
+  }) : children = List.unmodifiable(children);
+
+  PptxGroupShape copyWith({
+    int? id,
+    String? name,
+    EmuTransform? transform,
+    EmuPoint? childOffset,
+    EmuSize? childExtent,
+    List<PptxShape>? children,
+  }) {
+    return PptxGroupShape(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      transform: transform ?? this.transform,
+      childOffset: childOffset ?? this.childOffset,
+      childExtent: childExtent ?? this.childExtent,
+      children: children ?? this.children,
+    );
+  }
+
+  @override
+  String toString() =>
+      'PptxGroupShape(id: $id, name: "$name", transform: $transform, '
+      'childOffset: $childOffset, childExtent: $childExtent, '
+      'children: $children)';
+}
+
 /// A basic autoshape (`<p:sp>` with a `<a:prstGeom>`) -- a rectangle,
 /// oval, or line, optionally filled/outlined, optionally containing its
 /// own text body (OOXML lets any autoshape carry a `<p:txBody>`, the
@@ -133,6 +202,11 @@ class PptxAutoShape extends PptxShape {
   /// Null when the shape has no text content at all.
   final List<PptxParagraph>? paragraphs;
 
+  /// See [PptxVerticalAnchor]'s own doc comment -- only meaningful
+  /// when [paragraphs] is non-null (a shape with no text body has no
+  /// text to vertically anchor).
+  final PptxVerticalAnchor verticalAnchor;
+
   const PptxAutoShape({
     required super.id,
     required super.name,
@@ -142,6 +216,7 @@ class PptxAutoShape extends PptxShape {
     this.lineColor,
     this.lineWidthEmu,
     this.paragraphs,
+    this.verticalAnchor = PptxVerticalAnchor.top,
   });
 
   PptxAutoShape copyWith({
@@ -153,6 +228,7 @@ class PptxAutoShape extends PptxShape {
     PptxColor? lineColor,
     int? lineWidthEmu,
     List<PptxParagraph>? paragraphs,
+    PptxVerticalAnchor? verticalAnchor,
   }) {
     return PptxAutoShape(
       id: id ?? this.id,
@@ -163,6 +239,7 @@ class PptxAutoShape extends PptxShape {
       lineColor: lineColor ?? this.lineColor,
       lineWidthEmu: lineWidthEmu ?? this.lineWidthEmu,
       paragraphs: paragraphs ?? this.paragraphs,
+      verticalAnchor: verticalAnchor ?? this.verticalAnchor,
     );
   }
 
@@ -170,5 +247,6 @@ class PptxAutoShape extends PptxShape {
   String toString() =>
       'PptxAutoShape(id: $id, name: "$name", transform: $transform, '
       'shapeType: $shapeType, fill: $fill, lineColor: $lineColor, '
-      'lineWidthEmu: $lineWidthEmu, paragraphs: $paragraphs)';
+      'lineWidthEmu: $lineWidthEmu, paragraphs: $paragraphs, '
+      'verticalAnchor: $verticalAnchor)';
 }

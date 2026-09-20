@@ -176,4 +176,159 @@ void main() {
       expect(picture.mimeType, 'image/png');
     });
   });
+
+  group('round trip: Tier 2 text/paragraph formatting', () {
+    test('strikethrough survives an edit + save + reparse cycle', () {
+      const shapeXml = '<p:sp>'
+          '<p:nvSpPr><p:cNvPr id="2" name="TextBox 1"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>'
+          '<p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1" cy="1"/></a:xfrm></p:spPr>'
+          '<p:txBody><a:bodyPr/><a:lstStyle/>'
+          '<a:p><a:r><a:rPr lang="en-US"/><a:t>Text</a:t></a:r></a:p>'
+          '</p:txBody>'
+          '</p:sp>';
+      final original = buildMinimalPptx(slideSpTreeInnerXml: [shapeXml]);
+      final doc = PptxDocument.open(original);
+
+      final shape = doc.slides.single.shapes.single as PptxTextBox;
+      final editedShape = shape.copyWith(paragraphs: [
+        shape.paragraphs.single.copyWith(runs: [
+          shape.paragraphs.single.runs.single.copyWith(strikethrough: true),
+        ]),
+      ]);
+      final edited = doc.replaceSlide(
+          0, doc.slides.single.copyWith(shapes: [editedShape]));
+
+      final reparsed = PptxDocument.open(edited.save());
+      final reparsedShape = reparsed.slides.single.shapes.single as PptxTextBox;
+      expect(reparsedShape.paragraphs.single.runs.single.strikethrough, isTrue);
+    });
+
+    test('bullet type/char survives an edit + save + reparse cycle', () {
+      final original = buildMinimalPptx(slideSpTreeInnerXml: ['']);
+      final doc = PptxDocument.open(original);
+
+      final newShape = PptxTextBox(
+        id: 2,
+        name: 'TextBox 1',
+        transform:
+            const EmuTransform(position: EmuPoint(0, 0), size: EmuSize(1, 1)),
+        paragraphs: [
+          PptxParagraph(
+            bulletType: PptxBulletType.bullet,
+            bulletChar: '\u25CF',
+            runs: const [PptxTextRun(text: 'Item')],
+          ),
+        ],
+      );
+      final edited =
+          doc.replaceSlide(0, doc.slides.single.copyWith(shapes: [newShape]));
+
+      final reparsed = PptxDocument.open(edited.save());
+      final shape = reparsed.slides.single.shapes.single as PptxTextBox;
+      expect(shape.paragraphs.single.bulletType, PptxBulletType.bullet);
+      expect(shape.paragraphs.single.bulletChar, '\u25CF');
+    });
+
+    test('numbered paragraph type survives an edit + save + reparse cycle', () {
+      final original = buildMinimalPptx(slideSpTreeInnerXml: ['']);
+      final doc = PptxDocument.open(original);
+
+      final newShape = PptxTextBox(
+        id: 2,
+        name: 'TextBox 1',
+        transform:
+            const EmuTransform(position: EmuPoint(0, 0), size: EmuSize(1, 1)),
+        paragraphs: [
+          PptxParagraph(
+            bulletType: PptxBulletType.numbered,
+            runs: const [PptxTextRun(text: 'Item')],
+          ),
+        ],
+      );
+      final edited =
+          doc.replaceSlide(0, doc.slides.single.copyWith(shapes: [newShape]));
+
+      final reparsed = PptxDocument.open(edited.save());
+      final shape = reparsed.slides.single.shapes.single as PptxTextBox;
+      expect(shape.paragraphs.single.bulletType, PptxBulletType.numbered);
+    });
+
+    test('line spacing percent survives an edit + save + reparse cycle', () {
+      final original = buildMinimalPptx(slideSpTreeInnerXml: ['']);
+      final doc = PptxDocument.open(original);
+
+      final newShape = PptxTextBox(
+        id: 2,
+        name: 'TextBox 1',
+        transform:
+            const EmuTransform(position: EmuPoint(0, 0), size: EmuSize(1, 1)),
+        paragraphs: [
+          PptxParagraph(
+            lineSpacingPercent: 150.0,
+            runs: const [PptxTextRun(text: 'Text')],
+          ),
+        ],
+      );
+      final edited =
+          doc.replaceSlide(0, doc.slides.single.copyWith(shapes: [newShape]));
+
+      final reparsed = PptxDocument.open(edited.save());
+      final shape = reparsed.slides.single.shapes.single as PptxTextBox;
+      expect(shape.paragraphs.single.lineSpacingPercent, 150.0);
+    });
+
+    test(
+        'a text box\'s vertical anchor survives an edit + save + reparse '
+        'cycle', () {
+      final original = buildMinimalPptx(slideSpTreeInnerXml: ['']);
+      final doc = PptxDocument.open(original);
+
+      final newShape = PptxTextBox(
+        id: 2,
+        name: 'TextBox 1',
+        transform:
+            const EmuTransform(position: EmuPoint(0, 0), size: EmuSize(1, 1)),
+        paragraphs: [
+          PptxParagraph(runs: const [PptxTextRun(text: 'Text')]),
+        ],
+        verticalAnchor: PptxVerticalAnchor.bottom,
+      );
+      final edited =
+          doc.replaceSlide(0, doc.slides.single.copyWith(shapes: [newShape]));
+
+      final reparsed = PptxDocument.open(edited.save());
+      final shape = reparsed.slides.single.shapes.single as PptxTextBox;
+      expect(shape.verticalAnchor, PptxVerticalAnchor.bottom);
+    });
+
+    test(
+        'an autoshape\'s vertical anchor survives an edit + save + reparse '
+        'cycle', () {
+      final original = buildMinimalPptx(slideSpTreeInnerXml: ['']);
+      final doc = PptxDocument.open(original);
+
+      final newShape = PptxAutoShape(
+        id: 2,
+        name: 'Rect',
+        transform:
+            const EmuTransform(position: EmuPoint(0, 0), size: EmuSize(1, 1)),
+        shapeType: PptxShapeType.rectangle,
+        // A fill (or a non-"rect" prst) is required for this to
+        // re-parse as PptxAutoShape rather than the simpler
+        // PptxTextBox -- see shape_parser.dart's own
+        // "looksLikePlainTextBox" doc comment on this ambiguity.
+        fill: const PptxColor(red: 200, green: 0, blue: 0),
+        paragraphs: [
+          PptxParagraph(runs: const [PptxTextRun(text: 'Text')]),
+        ],
+        verticalAnchor: PptxVerticalAnchor.middle,
+      );
+      final edited =
+          doc.replaceSlide(0, doc.slides.single.copyWith(shapes: [newShape]));
+
+      final reparsed = PptxDocument.open(edited.save());
+      final shape = reparsed.slides.single.shapes.single as PptxAutoShape;
+      expect(shape.verticalAnchor, PptxVerticalAnchor.middle);
+    });
+  });
 }

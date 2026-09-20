@@ -40,9 +40,58 @@ PptxShape? parseShape(XmlElement el, MediaResolver resolveMedia) {
       return _parseAutoShapeOrTextBox(el);
     case 'pic':
       return _parsePicture(el, resolveMedia);
+    case 'grpSp':
+      return _parseGroup(el, resolveMedia);
     default:
       return null;
   }
+}
+
+/// Parses a `<p:grpSp>` into a [PptxGroupShape], recursively parsing
+/// its own direct children the same way [parseSlide] parses a slide's
+/// top-level `<p:spTree>` -- a child this package's model doesn't
+/// represent (e.g. a nested table) is dropped from [PptxGroupShape
+/// .children] the same "documented v1 limitation, not a bug" way
+/// [parseShape]'s own doc comment describes for a top-level shape.
+PptxShape _parseGroup(XmlElement grpSp, MediaResolver resolveMedia) {
+  final nvGrpSpPr = grpSp
+      .findElements('nvGrpSpPr', namespace: OoxmlNs.presentationml)
+      .firstOrNull;
+  final cNvPr = nvGrpSpPr == null ? null : _findCNvPr(nvGrpSpPr);
+  final grpSpPr = grpSp
+      .findElements('grpSpPr', namespace: OoxmlNs.presentationml)
+      .firstOrNull;
+
+  final xfrm =
+      grpSpPr?.findElements('xfrm', namespace: OoxmlNs.drawingml).firstOrNull;
+  final chOff =
+      xfrm?.findElements('chOff', namespace: OoxmlNs.drawingml).firstOrNull;
+  final chExt =
+      xfrm?.findElements('chExt', namespace: OoxmlNs.drawingml).firstOrNull;
+
+  final children = <PptxShape>[];
+  for (final child in grpSp.childElements) {
+    if (child.name.local == 'nvGrpSpPr' || child.name.local == 'grpSpPr') {
+      continue;
+    }
+    final parsedChild = parseShape(child, resolveMedia);
+    if (parsedChild != null) children.add(parsedChild);
+  }
+
+  return PptxGroupShape(
+    id: _parseId(cNvPr),
+    name: _parseName(cNvPr),
+    transform: _parseTransform(grpSpPr),
+    childOffset: EmuPoint(
+      int.tryParse(chOff?.getAttribute('x') ?? '') ?? 0,
+      int.tryParse(chOff?.getAttribute('y') ?? '') ?? 0,
+    ),
+    childExtent: EmuSize(
+      int.tryParse(chExt?.getAttribute('cx') ?? '') ?? 0,
+      int.tryParse(chExt?.getAttribute('cy') ?? '') ?? 0,
+    ),
+    children: children,
+  );
 }
 
 int _parseId(XmlElement? cNvPr) {
@@ -91,6 +140,27 @@ List<PptxParagraph>? _parseTextBody(XmlElement sp) {
   return paragraphs;
 }
 
+/// Parses a `<p:txBody>`'s own `<a:bodyPr anchor="...">` -- absent
+/// defaults to [PptxVerticalAnchor.top], matching OOXML's own default.
+/// Returns [PptxVerticalAnchor.top] for a shape with no text body at
+/// all too (the caller only uses this when [_parseTextBody] returned
+/// non-null, so this fallback is never actually observed then, but
+/// keeps this function total rather than nullable for a trivial case).
+PptxVerticalAnchor _parseVerticalAnchor(XmlElement sp) {
+  final txBody =
+      sp.findElements('txBody', namespace: OoxmlNs.presentationml).firstOrNull;
+  final bodyPr =
+      txBody?.findElements('bodyPr', namespace: OoxmlNs.drawingml).firstOrNull;
+  switch (bodyPr?.getAttribute('anchor')) {
+    case 'ctr':
+      return PptxVerticalAnchor.middle;
+    case 'b':
+      return PptxVerticalAnchor.bottom;
+    default:
+      return PptxVerticalAnchor.top;
+  }
+}
+
 PptxShape _parseAutoShapeOrTextBox(XmlElement sp) {
   final nvSpPr =
       sp.findElements('nvSpPr', namespace: OoxmlNs.presentationml).firstOrNull;
@@ -127,6 +197,7 @@ PptxShape _parseAutoShapeOrTextBox(XmlElement sp) {
       name: name,
       transform: transform,
       paragraphs: paragraphs,
+      verticalAnchor: _parseVerticalAnchor(sp),
     );
   }
 
@@ -139,6 +210,7 @@ PptxShape _parseAutoShapeOrTextBox(XmlElement sp) {
     lineColor: line?.$1,
     lineWidthEmu: line?.$2,
     paragraphs: paragraphs,
+    verticalAnchor: _parseVerticalAnchor(sp),
   );
 }
 

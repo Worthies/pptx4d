@@ -42,6 +42,17 @@ class PptxContainer {
   /// into a valid minimal `.pptx`'s required parts.
   PptxContainer.empty() : _parts = {};
 
+  /// A shallow copy -- a new part map with the same [Uint8List]
+  /// references (never mutated in place elsewhere in this package, so
+  /// sharing them is safe), letting a caller (e.g. a structural
+  /// document edit like adding/removing/reordering a slide) freely
+  /// [replacePart]/[removePart] on the copy without touching the
+  /// original container a still-referenced [PptxDocument] snapshot
+  /// depends on -- the same "never mutate, always produce a new
+  /// value" contract every other model class in this package follows
+  /// (see DESIGN.md's "Immutability" section).
+  PptxContainer copy() => PptxContainer._(Map.of(_parts));
+
   /// Raw bytes for [partName], or null if the archive has no such
   /// part.
   Uint8List? partBytes(String partName) => _parts[partName];

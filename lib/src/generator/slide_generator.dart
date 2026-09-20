@@ -47,8 +47,7 @@ void generateSlide(PptxContainer container, PptxSlide slide) {
   // maximally minimal in which relationship ids/media file names it
   // reuses.
   final pictureRelIds = <PptxPicture, String>{};
-  for (final shape in slide.shapes) {
-    if (shape is! PptxPicture) continue;
+  for (final shape in _flattenPictures(slide.shapes)) {
     final relId = rels.nextRelationshipId();
     final extension = _extensionForMimeType(shape.mimeType);
     final mediaPartName = _uniqueMediaPartName(container, extension);
@@ -66,6 +65,25 @@ void generateSlide(PptxContainer container, PptxSlide slide) {
   final xmlBytes = _buildSlideXml(slide, pictureRelIds);
   container.replacePart(slide.partName, xmlBytes);
   container.replacePart(relsPath, rels.toBytes());
+}
+
+/// Recursively collects every [PptxPicture] in [shapes], including
+/// ones nested inside a [PptxGroupShape] at any depth -- a naive
+/// `shapes.whereType<PptxPicture>()` only sees top-level shapes and
+/// would silently drop a grouped picture's own relationship/media part
+/// on save.
+Iterable<PptxPicture> _flattenPictures(List<PptxShape> shapes) sync* {
+  for (final shape in shapes) {
+    switch (shape) {
+      case PptxPicture():
+        yield shape;
+      case PptxGroupShape():
+        yield* _flattenPictures(shape.children);
+      case PptxTextBox():
+      case PptxAutoShape():
+        break;
+    }
+  }
 }
 
 Uint8List _buildSlideXml(

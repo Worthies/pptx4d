@@ -57,6 +57,16 @@ class PptxContentTypes {
     );
   }
 
+  /// Drops [partName]'s own `<Override>` entry (a no-op if it has
+  /// none) -- used when a part is removed from the package entirely
+  /// (e.g. [PptxDocument.removeSlide]) so `[Content_Types].xml` never
+  /// references a part that no longer exists.
+  PptxContentTypes copyWithRemovedOverride(String partName) {
+    if (!overrides.containsKey(partName)) return this;
+    final newOverrides = Map<String, String>.of(overrides)..remove(partName);
+    return PptxContentTypes(defaults: defaults, overrides: newOverrides);
+  }
+
   Uint8List toBytes() {
     final builder = XmlBuilder();
     builder.processing(

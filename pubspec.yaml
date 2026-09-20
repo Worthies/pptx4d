@@ -1,0 +1,24 @@
+name: pptx4d
+description: >
+  Pure-Dart, patch-style PPTX (OOXML PresentationML) reader/writer. Parses a
+  .pptx into an immutable data model, lets a caller replace individual
+  slides, and re-serializes only what changed -- every other ZIP part
+  (theme, masters, embedded fonts, unrecognized extensions) passes through
+  byte-for-byte untouched, maximizing fidelity for a "load, edit a few
+  things, save" workflow rather than generating a file from scratch. No
+  Flutter dependency: this package knows nothing about widgets, rich-text
+  editors, or UI -- it is the OOXML plumbing layer a UI is built on top of.
+version: 0.1.0
+publish_to: 'none'
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  archive: ^4.0.2
+  xml: ^6.5.0
+  collection: ^1.19.0
+
+dev_dependencies:
+  test: ^1.25.0
+  lints: ^5.0.0
